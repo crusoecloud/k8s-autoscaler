@@ -54,15 +54,15 @@ workflows are unchanged. Go is selected from `cluster-autoscaler/go.mod`,
 including its `toolchain` directive; the tracked vendor tree remains in use.
 
 ```sh
-cd cluster-autoscaler
 mise trust
 mise install
 mise run test:provider
 mise run go:build
 ```
 
-From the repository root, module tasks are also available as
-`mise run //cluster-autoscaler:test:provider`. The existing upstream Make targets,
+Run these commands from the repository root or `cluster-autoscaler/`.
+Tool configuration and `mise.lock` live at the repository root; tasks run in
+`cluster-autoscaler/`. The existing upstream Make targets,
 including public Docker-builder and release workflows, keep their supported
 variables and remain available. Use the existing `make ci` for the upstream
 short race suite and its build/clean prerequisites.

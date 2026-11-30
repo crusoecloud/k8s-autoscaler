@@ -10,33 +10,12 @@ include:
 variables:
   PLATFORMS: "linux/amd64"
 
-# Shared setup starts at the repository root, which has no go.mod.
-# Install and activate tools in the module and use its lock/config cache key.
-.mise:
-  cache:
-    - key:
-        files:
-          - cluster-autoscaler/mise.lock
-          - cluster-autoscaler/mise.toml
-      paths: ["${MISE_DATA_DIR}"]
-      policy: "${MISE_CACHE_POLICY}"
-
-pre_mise:
-  before_script:
-    - cd "${CI_PROJECT_DIR}/cluster-autoscaler"
-    - !reference [.mise, before_script]
-
-.go_mise:
+.cluster-autoscaler/go_mise:
   variables:
     # Shared jobs default to -mod=readonly; this fork builds from committed vendor.
     GOFLAGS: "-mod=vendor"
     GOPATH: "${CI_PROJECT_DIR}/.cache/gopath"
     XDG_CACHE_HOME: "${CI_PROJECT_DIR}/.cache"
-  before_script:
-    - cd "${CI_PROJECT_DIR}/cluster-autoscaler"
-    - !reference [.mise, before_script]
-    - go version
-    - go env
 
 # The runtime Dockerfile is at repository root, outside go_mod_dir. Include it
 # in the producer and publisher rules so a Dockerfile-only change rebuilds the
@@ -51,6 +30,7 @@ pre_mise:
         - .gitlab-ci.yml
         - .golangci.yml
         - mise.toml
+        - mise.lock
         - go.work
 
 cluster-autoscaler/versions:
@@ -70,16 +50,6 @@ cluster-autoscaler/pre_publish_artifacts:
 cluster-autoscaler/publish_artifacts:
   rules: !reference [.cluster_autoscaler_artifact_rules, rules]
 
-# Builds and provider tests consume committed vendor instead of downloaded modules.
-# Custom rules also replace platform filters; keep the amd64 setup/dependency pair.
-cluster-autoscaler/pre_go_deps:
-  parallel:
-    matrix:
-      - GOARCH: "amd64"
-  rules: !reference [.cluster_autoscaler_artifact_rules, rules]
-  script:
-    - test -f vendor/modules.txt
-
 # Preserve the Crusoe-provider-only tests and release-branch policy. Shared tests
 # cover the full upstream module and produce coverage reports.
 cluster-autoscaler/go_test:
@@ -89,6 +59,8 @@ cluster-autoscaler/go_test:
     - if: '$CI_COMMIT_BRANCH =~ /^crusoe-cluster-autoscaler-/ && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && !$CI_MERGE_REQUEST_ID'
       when: never
     - !reference [.cluster-autoscaler/go_rules, rules]
+    # The shared module rule watches mise.toml but not the root lockfile.
+    - changes: [mise.lock]
   script:
     - mise run test:provider
 
