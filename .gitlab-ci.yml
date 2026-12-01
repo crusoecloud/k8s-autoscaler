@@ -9,6 +9,8 @@ include:
 
 variables:
   PLATFORMS: "linux/amd64"
+  # Keep the existing image repository when using the module's plain Dockerfile.
+  IMAGE_NAME: "cluster-autoscaler-amd64"
 
 .cluster-autoscaler/go_mise:
   variables:
@@ -16,39 +18,6 @@ variables:
     GOFLAGS: "-mod=vendor"
     GOPATH: "${CI_PROJECT_DIR}/.cache/gopath"
     XDG_CACHE_HOME: "${CI_PROJECT_DIR}/.cache"
-
-# The runtime Dockerfile is at repository root, outside go_mod_dir. Include it
-# in the producer and publisher rules so a Dockerfile-only change rebuilds the
-# image with the required version and binary artifacts.
-.cluster_autoscaler_artifact_rules:
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "schedule"'
-      when: never
-    - changes:
-        - cluster-autoscaler/**/*
-        - Dockerfile.cluster-autoscaler-amd64
-        - .gitlab-ci.yml
-        - .golangci.yml
-        - mise.toml
-        - mise.lock
-        - go.work
-
-cluster-autoscaler/versions:
-  rules: !reference [.cluster_autoscaler_artifact_rules, rules]
-
-cluster-autoscaler/go_build:
-  # Custom rules replace the shared PLATFORMS filters, so restrict the matrix too.
-  parallel:
-    matrix:
-      - GOOS: ["linux"]
-        GOARCH: ["amd64"]
-  rules: !reference [.cluster_autoscaler_artifact_rules, rules]
-
-cluster-autoscaler/pre_publish_artifacts:
-  rules: !reference [.cluster_autoscaler_artifact_rules, rules]
-
-cluster-autoscaler/publish_artifacts:
-  rules: !reference [.cluster_autoscaler_artifact_rules, rules]
 
 # Preserve the Crusoe-provider-only tests and release-branch policy. Shared tests
 # cover the full upstream module and produce coverage reports.

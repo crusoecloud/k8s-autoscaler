@@ -15,6 +15,7 @@ ARG BASEIMAGE=gcr.io/distroless/static:nonroot-amd64
 FROM $BASEIMAGE
 LABEL maintainer="Marcin Wielgus <mwielgus@google.com>"
 
+# Shared CI supplies the binary; use the repository root as the build context.
 COPY bin/linux-amd64/cluster-autoscaler /cluster-autoscaler
 WORKDIR /
 CMD ["/cluster-autoscaler"]
