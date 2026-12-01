@@ -17,14 +17,6 @@ variables:
     # Shared jobs default to -mod=readonly; this fork builds from committed vendor.
     GOFLAGS: "-mod=vendor"
 
-# Keep the Crusoe-provider-only command, which does not emit coverage reports.
-# Job scheduling follows the shared template.
-cluster-autoscaler/go_test:
-  coverage: null
-  artifacts: null
-  script:
-    - mise run test:provider
-
 # Full-module race adds upstream providers beyond the existing Crusoe tests.
 # Azure live-endpoint and IONOS timing failures need a separate cleanup.
 cluster-autoscaler/go_test_race:

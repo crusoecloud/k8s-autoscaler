@@ -56,13 +56,14 @@ including its `toolchain` directive; the tracked vendor tree remains in use.
 ```sh
 mise trust
 mise install
-mise run test:provider
+mise run go:test:cover
 mise run go:build
 ```
 
 Run these commands from the repository root or `cluster-autoscaler/`.
 Tool configuration and `mise.lock` live at the repository root; tasks run in
-`cluster-autoscaler/`. The existing upstream Make targets,
+`cluster-autoscaler/`. The shared coverage task tests only the Crusoe provider
+and generates coverage and JUnit reports. The existing upstream Make targets,
 including public Docker-builder and release workflows, keep their supported
 variables and remain available. Use the existing `make ci` for the upstream
 short race suite and its build/clean prerequisites.
