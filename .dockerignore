@@ -1,5 +1,6 @@
 **
-!Dockerfile.cluster-autoscaler-amd64
+!cluster-autoscaler/
+!cluster-autoscaler/Dockerfile
 !bin/
 !bin/linux-amd64/
 !bin/linux-amd64/cluster-autoscaler
