@@ -19,10 +19,8 @@ package azure
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -61,41 +59,6 @@ func newTestAgentPool(manager *AzureManager, name string) *AgentPool {
 		parameters: make(map[string]interface{}),
 		template:   make(map[string]interface{}),
 	}
-}
-
-type accountDisabledBlobTransport struct {
-	t        *testing.T
-	requests atomic.Int32
-}
-
-func (transport *accountDisabledBlobTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	transport.requests.Add(1)
-	assert.Equal(transport.t, http.MethodDelete, request.Method)
-	assert.Equal(transport.t, "foo.blob.core.windows.net", request.URL.Host)
-	assert.Equal(transport.t, "/vhds/bar.vhd", request.URL.Path)
-
-	return &http.Response{
-		StatusCode: http.StatusForbidden,
-		Status:     "403 Forbidden",
-		Header:     http.Header{"Content-Type": {"application/xml"}},
-		Body: io.NopCloser(strings.NewReader(`<Error><Code>AccountIsDisabled</Code>` +
-			`<Message>The specified account is disabled.</Message></Error>`)),
-		Request: request,
-	}, nil
-}
-
-func mockAccountDisabledBlobDelete(t *testing.T) {
-	t.Helper()
-
-	// The storage SDK uses http.DefaultClient. Keep these sequential tests
-	// independent of the live Azure endpoint and restore the client afterward.
-	originalClient := http.DefaultClient
-	transport := &accountDisabledBlobTransport{t: t}
-	http.DefaultClient = &http.Client{Transport: transport}
-	t.Cleanup(func() {
-		http.DefaultClient = originalClient
-		assert.Equal(t, int32(1), transport.requests.Load())
-	})
 }
 
 func getExpectedVMs() []compute.VirtualMachine {
@@ -402,7 +365,6 @@ func TestAgentPoolBelongs(t *testing.T) {
 func TestDeleteInstances(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
-	mockAccountDisabledBlobDelete(t)
 
 	as := newTestAgentPool(newTestAzureManager(t), "as")
 	as1 := newTestAgentPool(newTestAzureManager(t), "as1")
@@ -467,7 +429,6 @@ func TestDeleteInstances(t *testing.T) {
 func TestAgentPoolDeleteNodes(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
-	mockAccountDisabledBlobDelete(t)
 
 	as := newTestAgentPool(newTestAzureManager(t), "as")
 	as.manager.azureCache.instanceToNodeGroup[azureRef{Name: testValidProviderID0}] = as

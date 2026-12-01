@@ -36,8 +36,7 @@ import (
 
 var (
 	pollInterval = 10 * time.Millisecond
-	// Allow the mocked success/error sequence to complete under the race detector.
-	pollTimeout = 5 * time.Second
+	pollTimeout  = 50 * time.Millisecond
 )
 
 func TestLoadConfigFromEnv(t *testing.T) {
@@ -327,8 +326,6 @@ func (s *ManagerTestSuite) TestSetNodeGroupSize_WaitGetError() {
 }
 
 func (s *ManagerTestSuite) TestSetNodeGroupSize_WaitTimeout() {
-	// Only this case needs to expire; other polling tests should reach their mocks.
-	s.manager.client.cfg.PollTimeout = 50 * time.Millisecond
 	s.OnUpdateKubernetesNodePool(2, nil).Once()
 	pollCount := 0
 	s.OnGetKubernetesNodePool(newKubernetesNodePool(ionos.Updating, 1), nil).
@@ -339,8 +336,8 @@ func (s *ManagerTestSuite) TestSetNodeGroupSize_WaitTimeout() {
 	err := s.manager.SetNodeGroupSize(s.nodePool, 2)
 	s.Error(err)
 	s.True(wait.Interrupted(err))
-	// Scheduling can skip ticks; verify polling occurred before the deadline.
-	s.Positive(pollCount)
+	// The poll count may vary, so just do this to prevent flakes.
+	s.GreaterOrEqual(pollCount, int(pollTimeout/pollInterval))
 	s.Empty(s.manager.cache.GetNodeGroups())
 }
 
