@@ -69,7 +69,7 @@ cluster-autoscaler/go_test:
 cluster-autoscaler/go_generate:
   rules: [{ when: never }]
 
-# Shared v2 lint checks report existing upstream errors (including SA1016 in
-# main.go); these require fixes before enabling the job.
+# Full-module lint still reports upstream provider and copied-SDK findings,
+# including copied mutexes in Equinix and a discarded cancel function in OCI.
 cluster-autoscaler/golangci_lint:
   rules: [{ when: never }]
