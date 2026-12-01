@@ -19,17 +19,11 @@ variables:
     GOPATH: "${CI_PROJECT_DIR}/.cache/gopath"
     XDG_CACHE_HOME: "${CI_PROJECT_DIR}/.cache"
 
-# Preserve the Crusoe-provider-only tests and release-branch policy. Shared tests
-# cover the full upstream module and produce coverage reports.
+# Keep the Crusoe-provider-only command, which does not emit coverage reports.
+# Job scheduling follows the shared template.
 cluster-autoscaler/go_test:
   coverage: null
   artifacts: null
-  rules:
-    - if: '$CI_COMMIT_BRANCH =~ /^crusoe-cluster-autoscaler-/ && $CI_COMMIT_BRANCH != $CI_DEFAULT_BRANCH && !$CI_MERGE_REQUEST_ID'
-      when: never
-    - !reference [.cluster-autoscaler/go_rules, rules]
-    # The shared module rule watches mise.toml but not the root lockfile.
-    - changes: [mise.lock]
   script:
     - mise run test:provider
 
