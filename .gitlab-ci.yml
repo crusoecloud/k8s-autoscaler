@@ -16,8 +16,6 @@ variables:
   variables:
     # Shared jobs default to -mod=readonly; this fork builds from committed vendor.
     GOFLAGS: "-mod=vendor"
-    GOPATH: "${CI_PROJECT_DIR}/.cache/gopath"
-    XDG_CACHE_HOME: "${CI_PROJECT_DIR}/.cache"
 
 # Keep the Crusoe-provider-only command, which does not emit coverage reports.
 # Job scheduling follows the shared template.
