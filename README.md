@@ -67,6 +67,11 @@ including public Docker-builder and release workflows, keep their supported
 variables and remain available. Use the existing `make ci` for the upstream
 short race suite and its build/clean prerequisites.
 
+GitLab also runs the shared race and tidy checks across the `cluster-autoscaler`
+module and publishes its Go documentation to Pages on the default branch.
+Generation checks stay disabled because the upstream generators query live cloud
+APIs and require AWS/Azure credentials and the Azure CLI.
+
 GitLab uses the shared artifact publisher for the Linux amd64 runtime at
 `$CI_REGISTRY_IMAGE/cluster-autoscaler-amd64`. Images use the shared commit,
 branch-slug, and version tags; the default branch also publishes `latest`.
