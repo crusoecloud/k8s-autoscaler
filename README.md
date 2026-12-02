@@ -57,6 +57,7 @@ including its `toolchain` directive; the tracked vendor tree remains in use.
 mise trust
 mise install
 mise run go:test:cover
+mise run go:test:race
 mise run go:build
 ```
 
@@ -69,8 +70,9 @@ variables and remain available. Use the existing `make ci` for the upstream
 short race suite and its build/clean prerequisites.
 
 GitLab also runs the shared tidy check across the `cluster-autoscaler` module
-and publishes its Go documentation to Pages on the default branch. Full-module
-race and lint checks stay disabled pending separate upstream-provider cleanup.
+and publishes its Go documentation to Pages on the default branch. The shared
+race task uses the same Crusoe-provider test scope. Full-module lint checks stay
+disabled pending separate upstream-provider cleanup.
 Generation checks stay disabled because the upstream generators query live cloud
 APIs and require AWS/Azure credentials and the Azure CLI.
 

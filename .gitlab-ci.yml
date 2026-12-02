@@ -12,16 +12,6 @@ variables:
   # Keep the existing image repository when using the module's plain Dockerfile.
   IMAGE_NAME: "cluster-autoscaler-amd64"
 
-.cluster-autoscaler/go_mise:
-  variables:
-    # Shared jobs default to -mod=readonly; this fork builds from committed vendor.
-    GOFLAGS: "-mod=vendor"
-
-# Full-module race adds upstream providers beyond the existing Crusoe tests.
-# Azure live-endpoint and IONOS timing failures need a separate cleanup.
-cluster-autoscaler/go_test_race:
-  rules: [{ when: never }]
-
 # Generation requires AWS/Azure credentials and the Azure CLI, and rewrites
 # instance catalogs from live cloud data with a current-date stamp.
 cluster-autoscaler/go_generate:

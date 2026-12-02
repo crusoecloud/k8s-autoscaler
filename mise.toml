@@ -14,7 +14,7 @@ includes = ["git::https://git@gitlab.com/crusoeenergy/tools.git//tasks/go.toml?r
 
 [env]
 # This upstream fork builds from its committed dependency tree.
-GOFLAGS = { default = "-mod=vendor" }
+GOFLAGS = "-mod=vendor"
 GO_TEST_PACKAGE_PATTERNS = { default = "./cloudprovider/crusoecloud/..." }
 GIT_DEFAULT_BRANCH = "crusoe-cluster-autoscaler-release-1.30.3"
 
