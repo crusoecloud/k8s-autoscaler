@@ -45,3 +45,43 @@ Please refer to Kubernetes [Github workflow guide] for more details.
 [GoDoc]: https://godoc.org/k8s.io/autoscaler
 [GoDoc Widget]: https://godoc.org/k8s.io/autoscaler?status.svg
 [Github workflow guide]: https://github.com/kubernetes/community/blob/master/contributors/guide/github-workflow.md
+
+## Crusoe GitLab tooling
+
+The Crusoe GitLab pipeline uses mise and the shared tools components for the
+`cluster-autoscaler` module. Other modules and upstream GitHub release/chart
+workflows are unchanged. Go is selected from `cluster-autoscaler/go.mod`,
+including its `toolchain` directive; the tracked vendor tree remains in use.
+
+```sh
+mise trust
+mise install
+mise run go:test:cover
+mise run go:test:race
+mise run go:build
+```
+
+Run these commands from the repository root or `cluster-autoscaler/`.
+Tool configuration and `mise.lock` live at the repository root; tasks run in
+`cluster-autoscaler/`. The shared coverage task tests only the Crusoe provider
+and generates coverage and JUnit reports. The existing upstream Make targets,
+including public Docker-builder and release workflows, keep their supported
+variables and remain available. Use the existing `make ci` for the upstream
+short race suite and its build/clean prerequisites.
+
+GitLab also runs the shared tidy check across the `cluster-autoscaler` module
+and publishes its Go documentation to Pages on the default branch. The shared
+race task uses the same Crusoe-provider test scope. Full-module lint checks stay
+disabled pending separate upstream-provider cleanup.
+Generation checks stay disabled because the upstream generators query live cloud
+APIs and require AWS/Azure credentials and the Azure CLI.
+
+GitLab uses the shared artifact publisher for the Linux amd64 runtime at
+`$CI_REGISTRY_IMAGE/cluster-autoscaler-amd64`. Images use the shared commit,
+branch-slug, and version tags; the default branch also publishes `latest`.
+The runtime Dockerfile is `cluster-autoscaler/Dockerfile` and uses the repository
+root as its build context. Artifact jobs inherit the shared Go rules.
+The project mise configuration disables CGO for both shared build paths while
+leaving host race tests available. The original module Dockerfiles remain
+available to upstream Make callers. GitLab does not create release tags or publish
+the upstream Helm chart; the selected module has no chart.
