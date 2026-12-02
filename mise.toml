@@ -1,8 +1,6 @@
 [settings]
 experimental = true
 lockfile = true
-# Shared tasks follow master; refresh them even after CI restores an older cache.
-task.remote_no_cache = true
 idiomatic_version_file_enable_tools = ["go"]
 
 [tools]
