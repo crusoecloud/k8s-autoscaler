@@ -1,0 +1,31 @@
+[settings]
+experimental = true
+lockfile = true
+idiomatic_version_file_enable_tools = ["go"]
+
+[tools]
+# Root setup uses the module's declared toolchain.
+go = '''{{ read_file(path='cluster-autoscaler/go.mod') | regex_replace(pattern='(?ms).*?^toolchain go([^\r\n]+).*', rep='$1') | trim }}'''
+
+[task_config]
+# Tool installation and caching use the repository root; Go tasks use the module.
+dir = "{{ config_root }}/cluster-autoscaler"
+includes = ["git::https://git@gitlab.com/crusoeenergy/tools.git//tasks/go.toml?ref=master"]
+
+[env]
+# This upstream fork builds from its committed dependency tree.
+GOFLAGS = "-mod=vendor"
+GO_TEST_PACKAGE_PATTERNS = { default = "./cloudprovider/crusoecloud/..." }
+GIT_DEFAULT_BRANCH = "crusoe-cluster-autoscaler-release-1.30.3"
+
+[vars]
+build_cgo_enabled = "0"
+build_flags = "-ldflags=-s"
+
+# Keep runtime binaries static in both shared build paths. Limit this to builds
+# so the upstream Make race-test interface can still use CGO on the host.
+[tasks."go:build".env]
+CGO_ENABLED = "{{ vars.build_cgo_enabled }}"
+
+[tasks."go:build:deterministic".env]
+CGO_ENABLED = "{{ vars.build_cgo_enabled }}"
