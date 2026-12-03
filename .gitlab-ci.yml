@@ -1,16 +1,17 @@
 include:
   - component: $CI_SERVER_FQDN/crusoeenergy/tools/mise@master
   - component: $CI_SERVER_FQDN/crusoeenergy/tools/wiz-deps@master
+  # Switch to @master after the companion tools MR merges.
   - component: $CI_SERVER_FQDN/crusoeenergy/tools/go@master
     inputs:
       go_mod_dir: "cluster-autoscaler/"
+      extra_changes:
+        - Dockerfile.cluster-autoscaler-amd64
       # This upstream fork's releases and tags are owned by GitHub Actions.
       tag_version: "false"
 
 variables:
   PLATFORMS: "linux/amd64"
-  # Keep the existing image repository when using the module's plain Dockerfile.
-  IMAGE_NAME: "cluster-autoscaler-amd64"
 
 # Generation requires AWS/Azure credentials and the Azure CLI, and rewrites
 # instance catalogs from live cloud data with a current-date stamp.

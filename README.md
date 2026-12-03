@@ -79,8 +79,9 @@ APIs and require AWS/Azure credentials and the Azure CLI.
 GitLab uses the shared artifact publisher for the Linux amd64 runtime at
 `$CI_REGISTRY_IMAGE/cluster-autoscaler-amd64`. Images use the shared commit,
 branch-slug, and version tags; the default branch also publishes `latest`.
-The runtime Dockerfile is `cluster-autoscaler/Dockerfile` and uses the repository
-root as its build context. Artifact jobs inherit the shared Go rules.
+The runtime Dockerfile is `Dockerfile.cluster-autoscaler-amd64`; its suffix sets
+the image name. Builds use the repository root as their context.
+Artifact jobs inherit the shared Go rules.
 The project mise configuration disables CGO for both shared build paths while
 leaving host race tests available. The original module Dockerfiles remain
 available to upstream Make callers. GitLab does not create release tags or publish
