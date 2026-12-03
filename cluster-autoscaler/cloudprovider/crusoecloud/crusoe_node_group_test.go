@@ -689,6 +689,19 @@ func TestNodeGroup_DeleteNodesV2_Rejected(t *testing.T) {
 	mocks.nodePoolOpsApi.AssertNotCalled(t, "GetKubernetesNodePoolsOperation", mock.Anything, mock.Anything, mock.Anything)
 }
 
+// A response without an operation fails rather than dereferencing it.
+func TestNodeGroup_DeleteNodesV2_NoOperation(t *testing.T) {
+	ctx := context.Background()
+	ng, mocks, nodes := testV2NodeGroupForDelete(ctx)
+	mocks.nodePoolsApi.On("DeleteNodePoolNodes", ctx, mock.Anything, testProjectID, testNodePoolID).Return(
+		crusoeapi.AsyncOperationResponse{}, httpSuccessResponse(), nil,
+	).Once()
+
+	err := ng.DeleteNodes(nodes)
+	assert.ErrorContains(t, err, "no operation returned")
+	mocks.nodePoolOpsApi.AssertNotCalled(t, "GetKubernetesNodePoolsOperation", mock.Anything, mock.Anything, mock.Anything)
+}
+
 func TestNodeGroup_ExistRunning(t *testing.T) {
 	ctx := context.Background()
 	nodes := 2
