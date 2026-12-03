@@ -2,7 +2,7 @@ include:
   - component: $CI_SERVER_FQDN/crusoeenergy/tools/mise@master
   - component: $CI_SERVER_FQDN/crusoeenergy/tools/wiz-deps@master
   # Switch to @master after the companion tools MR merges.
-  - component: $CI_SERVER_FQDN/crusoeenergy/tools/go@shiqi-go-extra-changes
+  - component: $CI_SERVER_FQDN/crusoeenergy/tools/go@master
     inputs:
       go_mod_dir: "cluster-autoscaler/"
       extra_changes:
