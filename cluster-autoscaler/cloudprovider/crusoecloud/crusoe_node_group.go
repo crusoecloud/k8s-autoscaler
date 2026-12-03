@@ -165,6 +165,7 @@ func (ng *crusoeNodeGroup) DeleteNodes(nodes []*apiv1.Node) error {
 	for _, n := range nodes {
 		nodeInfo, ok := ng.nodes[toNodeID(n.Spec.ProviderID)]
 		if !ok {
+			ng.nodeGroupRWMutex.RUnlock()
 			klog.Errorf("DeleteNodes,Name=%s,PoolID=%s,node marked for deletion not found in pool", n.Name, ng.pool.Id)
 			return fmt.Errorf("failed to find node %s (id=%s) in the node group's nodes cache", n.Name, toNodeID(n.Spec.ProviderID))
 		}
@@ -172,6 +173,10 @@ func (ng *crusoeNodeGroup) DeleteNodes(nodes []*apiv1.Node) error {
 		nodeIDsToDelete = append(nodeIDsToDelete, nodeInfo.Id)
 	}
 	ng.nodeGroupRWMutex.RUnlock()
+
+	if isNodePoolV2(ng.pool) {
+		return ng.deleteNodesV2(ctx, nodes)
+	}
 
 	targetSize := min(ng.targetSize-len(nodeIDsToDelete), int(ng.pool.Count))
 	klog.V(4).Infof("DeleteNodes,%d nodes to reclaim (%d target size); ng=%v, pool id=%v", len(nodes), targetSize, ng, ng.pool.Id)
@@ -242,6 +247,54 @@ func (ng *crusoeNodeGroup) DeleteNodes(nodes []*apiv1.Node) error {
 			ng.removeNodeFromDeletionInProgressSet(id)
 		}
 	}()
+
+	return multiErr
+}
+
+// deleteNodesV2 deletes nodes from a v2 nodepool with one DELETE_NODES
+// operation, which lowers the desired count with the deletions so the nodepool
+// cannot pick other nodes to remove in between. The caller holds scalingMutex.
+func (ng *crusoeNodeGroup) deleteNodesV2(ctx context.Context, nodes []*apiv1.Node) error {
+	nodeNames := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		nodeNames = append(nodeNames, n.Name)
+	}
+	klog.V(4).Infof("DeleteNodes,PoolID=%s, deleting nodes %v and releasing their capacity", ng.pool.Id, nodeNames)
+
+	op, err := ng.manager.DeleteNodePoolNodes(ctx, ng.pool.Id, nodeNames)
+	if err != nil {
+		klog.Errorf("DeleteNodes,PoolID=%s, failed trying to delete nodes %v: %v", ng.pool.Id, nodeNames, err)
+		return err
+	}
+	if op == nil {
+		klog.Errorf("DeleteNodes,PoolID=%s, delete nodes %v returned no operation", ng.pool.Id, nodeNames)
+		return fmt.Errorf("couldn't delete nodes %v: no operation returned", nodeNames)
+	}
+
+	op, err = ng.manager.WaitForNodePoolOperationComplete(ctx, op)
+	if err != nil {
+		klog.Errorf("DeleteNodes,PoolID=%s, failed waiting to delete nodes %v: %v", ng.pool.Id, nodeNames, err)
+		return fmt.Errorf("couldn't delete nodes %v: %w", nodeNames, err)
+	}
+	if op.State == string(opFailed) {
+		klog.Errorf("DeleteNodes,PoolID=%s, failed to delete nodes %v: %v", ng.pool.Id, nodeNames, op.Result)
+		return fmt.Errorf("couldn't delete nodes %v: operation failed with %v", nodeNames, op.Result)
+	}
+
+	var multiErr error
+	failed, err := failedNodeDeletions(op)
+	if err != nil {
+		multiErr = multierr.Append(multiErr, err)
+	}
+	for name, reason := range failed {
+		klog.Errorf("DeleteNodes,PoolID=%s, failed to delete node %s: %s", ng.pool.Id, name, reason)
+		multiErr = multierr.Append(multiErr, fmt.Errorf("failed to delete node %s: %s", name, reason))
+	}
+
+	if err := ng.refresh(); err != nil {
+		klog.Errorf("DeleteNodes,PoolID=%s, failed to refresh node group after delete nodes: %v", ng.pool.Id, err)
+		multiErr = multierr.Append(multiErr, fmt.Errorf("failed to refresh node group after delete nodes: %v", err))
+	}
 
 	return multiErr
 }
