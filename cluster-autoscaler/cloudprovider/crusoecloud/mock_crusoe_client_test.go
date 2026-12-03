@@ -77,6 +77,11 @@ func (c *crusoeK8sNodePoolServiceMock) UpdateNodePool(ctx context.Context, body 
 	return args.Get(0).(crusoeapi.AsyncOperationResponse), args.Get(1).(*http.Response), args.Error(2)
 }
 
+func (c *crusoeK8sNodePoolServiceMock) DeleteNodePoolNodes(ctx context.Context, body crusoeapi.KubernetesNodePoolNodesDeleteRequest, projectId string, nodePoolId string) (crusoeapi.AsyncOperationResponse, *http.Response, error) {
+	args := c.Called(ctx, body, projectId, nodePoolId)
+	return args.Get(0).(crusoeapi.AsyncOperationResponse), args.Get(1).(*http.Response), args.Error(2)
+}
+
 type crusoeK8sNodePoolOperationServiceMock struct {
 	mock.Mock
 }

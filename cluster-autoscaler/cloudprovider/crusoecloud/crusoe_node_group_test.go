@@ -18,6 +18,9 @@ package crusoecloud
 
 import (
 	"context"
+	"errors"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -552,6 +555,138 @@ func TestNodeGroup_DeleteNodesNonExistent_Fail(t *testing.T) {
 
 	err := ng.DeleteNodes(nodes)
 	assert.Error(t, err)
+	// The lookup failure must release the read lock, or every later refresh blocks.
+	assert.True(t, ng.nodeGroupRWMutex.TryLock())
+}
+
+const (
+	testV2NodeID1 = "6852824b-e409-4c77-94df-819629d135b9"
+	testV2NodeID2 = "84acb1a6-0e14-4j36-8b32-71bf7b328c22"
+	testV2NodeID3 = "5c4d832a-d964-4c64-9d53-b9295c206cdd"
+)
+
+// testV2NodeGroupForDelete returns a v2 node group of three nodes, the first
+// two of them to delete, and mocks the refresh DeleteNodes runs first.
+func testV2NodeGroupForDelete(ctx context.Context) (*crusoeNodeGroup, *crusoeMocks, []*apiv1.Node) {
+	ng, mocks := testNodeGroupWithMocks(3)
+	mocks.nodePoolsApi.On("GetNodePool", ctx, testProjectID, testNodePoolID).Return(
+		crusoeapi.KubernetesNodePool{
+			Id:                 testNodePoolID,
+			ProjectId:          testProjectID,
+			ClusterId:          testClusterID,
+			Count:              3,
+			State:              stateRunning,
+			NodePoolGeneration: nodePoolGenerationV2,
+			InstanceIds:        []string{testV2NodeID1, testV2NodeID2, testV2NodeID3},
+		}, httpSuccessResponse(), nil,
+	).Once()
+	mocks.vmApi.On("ListInstances", ctx, testProjectID, &crusoeapi.VMsApiListInstancesOpts{
+		Ids: optional.NewString(testV2NodeID1 + "," + testV2NodeID2 + "," + testV2NodeID3),
+	}).Return(
+		crusoeapi.ListInstancesResponseV1Alpha5{Items: []crusoeapi.InstanceV1Alpha5{
+			{Id: testV2NodeID1, Name: "np-12345-1", ProjectId: testProjectID},
+			{Id: testV2NodeID2, Name: "np-12345-2", ProjectId: testProjectID},
+			{Id: testV2NodeID3, Name: "np-12345-3", ProjectId: testProjectID},
+		}}, httpSuccessResponse(), nil,
+	).Once()
+
+	nodes := []*apiv1.Node{
+		{ObjectMeta: metav1.ObjectMeta{Name: "np-12345-1.region.local"}, Spec: apiv1.NodeSpec{ProviderID: "crusoe://" + testV2NodeID1}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "np-12345-2.region.local"}, Spec: apiv1.NodeSpec{ProviderID: "crusoe://" + testV2NodeID2}},
+	}
+	return ng, mocks, nodes
+}
+
+// mockV2Refresh mocks the refresh DeleteNodes runs after the deletion.
+func mockV2Refresh(ctx context.Context, mocks *crusoeMocks, count int64, ids ...string) {
+	mocks.nodePoolsApi.On("GetNodePool", ctx, testProjectID, testNodePoolID).Return(
+		crusoeapi.KubernetesNodePool{
+			Id:                 testNodePoolID,
+			ProjectId:          testProjectID,
+			ClusterId:          testClusterID,
+			Count:              count,
+			State:              stateRunning,
+			NodePoolGeneration: nodePoolGenerationV2,
+			InstanceIds:        ids,
+		}, httpSuccessResponse(), nil,
+	).Once()
+	items := make([]crusoeapi.InstanceV1Alpha5, 0, len(ids))
+	for _, id := range ids {
+		items = append(items, crusoeapi.InstanceV1Alpha5{Id: id, ProjectId: testProjectID})
+	}
+	mocks.vmApi.On("ListInstances", ctx, testProjectID, &crusoeapi.VMsApiListInstancesOpts{
+		Ids: optional.NewString(strings.Join(ids, ",")),
+	}).Return(crusoeapi.ListInstancesResponseV1Alpha5{Items: items}, httpSuccessResponse(), nil).Once()
+}
+
+func mockDeleteNodePoolNodes(ctx context.Context, mocks *crusoeMocks, result *interface{}) {
+	mocks.nodePoolsApi.On("DeleteNodePoolNodes", ctx,
+		crusoeapi.KubernetesNodePoolNodesDeleteRequest{
+			NodeNames:      []string{"np-12345-1.region.local", "np-12345-2.region.local"},
+			CapacityAction: "RELEASE",
+		},
+		testProjectID, testNodePoolID,
+	).Return(crusoeapi.AsyncOperationResponse{
+		Operation: &crusoeapi.Operation{OperationId: "opId", State: string(opInProgress)},
+	}, httpSuccessResponse(), nil).Once()
+	mocks.nodePoolOpsApi.On("GetKubernetesNodePoolsOperation", mock.Anything, testProjectID, "opId").Return(
+		crusoeapi.Operation{OperationId: "opId", State: string(opSucceeded), Result: result},
+		httpSuccessResponse(), nil,
+	).Once()
+}
+
+// A v2 nodepool deletes the named nodes and releases their capacity in one
+// DELETE_NODES operation, without a count update or VM deletes of its own.
+func TestNodeGroup_DeleteNodesV2(t *testing.T) {
+	ctx := context.Background()
+	ng, mocks, nodes := testV2NodeGroupForDelete(ctx)
+	mockDeleteNodePoolNodes(ctx, mocks, nil)
+	mockV2Refresh(ctx, mocks, 1, testV2NodeID3)
+
+	err := ng.DeleteNodes(nodes)
+	assert.NoError(t, err)
+	assert.Equal(t, int64(1), ng.pool.Count)
+	assert.Equal(t, 1, ng.targetSize)
+	mocks.nodePoolsApi.AssertNotCalled(t, "UpdateNodePool", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	mocks.vmApi.AssertNotCalled(t, "DeleteInstance", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// A node the operation failed to delete is an error; a node that was already
+// gone (NOT_EXIST) is not.
+func TestNodeGroup_DeleteNodesV2_PartialFailure(t *testing.T) {
+	ctx := context.Background()
+	ng, mocks, nodes := testV2NodeGroupForDelete(ctx)
+	var result interface{} = map[string]interface{}{
+		"nodes": []interface{}{
+			map[string]interface{}{"node_name": "np-12345-1.region.local", "outcome": "FAILED", "error": "drain exceeded timeout"},
+			map[string]interface{}{"node_name": "np-12345-2.region.local", "outcome": "NOT_EXIST"},
+		},
+		"count_before": 3,
+		"count_after":  3,
+	}
+	mockDeleteNodePoolNodes(ctx, mocks, &result)
+	mockV2Refresh(ctx, mocks, 3, testV2NodeID1, testV2NodeID3)
+
+	err := ng.DeleteNodes(nodes)
+	assert.ErrorContains(t, err, "failed to delete node np-12345-1.region.local: drain exceeded timeout")
+	assert.NotContains(t, err.Error(), "np-12345-2")
+	assert.Equal(t, int64(3), ng.pool.Count)
+}
+
+// A request the API refuses, such as while another operation holds the
+// nodepool, fails without waiting on an operation.
+func TestNodeGroup_DeleteNodesV2_Rejected(t *testing.T) {
+	ctx := context.Background()
+	ng, mocks, nodes := testV2NodeGroupForDelete(ctx)
+	mocks.nodePoolsApi.On("DeleteNodePoolNodes", ctx, mock.Anything, testProjectID, testNodePoolID).Return(
+		crusoeapi.AsyncOperationResponse{},
+		&http.Response{Status: "409 Conflict", StatusCode: http.StatusConflict},
+		errors.New("409 Conflict"),
+	).Once()
+
+	err := ng.DeleteNodes(nodes)
+	assert.ErrorContains(t, err, "409 Conflict")
+	mocks.nodePoolOpsApi.AssertNotCalled(t, "GetKubernetesNodePoolsOperation", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestNodeGroup_ExistRunning(t *testing.T) {
