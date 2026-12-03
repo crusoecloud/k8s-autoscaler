@@ -266,6 +266,10 @@ func (ng *crusoeNodeGroup) deleteNodesV2(ctx context.Context, nodes []*apiv1.Nod
 		klog.Errorf("DeleteNodes,PoolID=%s, failed trying to delete nodes %v: %v", ng.pool.Id, nodeNames, err)
 		return err
 	}
+	if op == nil {
+		klog.Errorf("DeleteNodes,PoolID=%s, delete nodes %v returned no operation", ng.pool.Id, nodeNames)
+		return fmt.Errorf("couldn't delete nodes %v: no operation returned", nodeNames)
+	}
 
 	op, err = ng.manager.WaitForNodePoolOperationComplete(ctx, op)
 	if err != nil {
