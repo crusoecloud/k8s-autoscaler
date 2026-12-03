@@ -66,6 +66,13 @@ const (
 	// The default boot disk size, for node pools the API reports no
 	// ephemeral-storage for.
 	defaultEphemeralStorage = "128Gi"
+
+	// RELEASE lowers the node pool's desired count by the nodes deleted.
+	capacityActionRelease = "RELEASE"
+
+	// A DELETE_NODES operation reports this outcome for a node that was
+	// already gone; any other outcome it reports is a failed deletion.
+	nodeDeletionNotExist = "NOT_EXIST"
 )
 
 type crusoeCloudConfig struct {
@@ -102,6 +109,7 @@ type crusoeK8sNodePoolService interface {
 	GetNodePool(ctx context.Context, projectId string, vmId string) (crusoeapi.KubernetesNodePool, *http.Response, error)
 	ListNodePools(ctx context.Context, projectId string, listOptions *crusoeapi.KubernetesNodePoolsApiListNodePoolsOpts) (crusoeapi.ListKubernetesNodePoolsResponse, *http.Response, error)
 	UpdateNodePool(ctx context.Context, body crusoeapi.KubernetesNodePoolPatchRequest, projectId string, nodePoolId string) (crusoeapi.AsyncOperationResponse, *http.Response, error)
+	DeleteNodePoolNodes(ctx context.Context, body crusoeapi.KubernetesNodePoolNodesDeleteRequest, projectId string, nodePoolId string) (crusoeapi.AsyncOperationResponse, *http.Response, error)
 }
 
 type crusoeK8sNodePoolOperationService interface {
@@ -449,6 +457,63 @@ func userNodeLabels(labels map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+// DeleteNodePoolNodes deletes the named nodes from a v2 nodepool and lowers its
+// desired count by the nodes deleted, in one operation.
+func (mgr *crusoeManager) DeleteNodePoolNodes(ctx context.Context, poolID string, nodeNames []string) (*crusoeapi.Operation, error) {
+	req := crusoeapi.KubernetesNodePoolNodesDeleteRequest{
+		NodeNames:      nodeNames,
+		CapacityAction: capacityActionRelease,
+	}
+
+	resp, httpResp, err := mgr.nodePoolsApi.DeleteNodePoolNodes(ctx, req, mgr.projectID, poolID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to delete nodes %v from node pool %s for cluster %s: %w", nodeNames, poolID, mgr.clusterID, err)
+	}
+	if httpResp.StatusCode >= 400 {
+		return nil, fmt.Errorf("failed to delete nodes %v from node pool %s for cluster %s: http error %s",
+			nodeNames, poolID, mgr.clusterID, httpResp.Status)
+	}
+	return resp.Operation, nil
+}
+
+// nodeDeletionResult is a DELETE_NODES operation's result. It lists only the
+// requested nodes the operation did not delete.
+type nodeDeletionResult struct {
+	Nodes []struct {
+		NodeName string `json:"node_name"`
+		Outcome  string `json:"outcome"`
+		Error    string `json:"error"`
+	} `json:"nodes"`
+}
+
+// failedNodeDeletions returns the nodes a finished DELETE_NODES operation
+// failed to delete, mapped to the reason. A node reported NOT_EXIST is already
+// gone, so it is not a failure.
+func failedNodeDeletions(op *crusoeapi.Operation) (map[string]string, error) {
+	if op == nil || op.Result == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(*op.Result)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read result of operation %s: %w", op.OperationId, err)
+	}
+	var result nodeDeletionResult
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return nil, fmt.Errorf("failed to read result of operation %s: %w", op.OperationId, err)
+	}
+
+	failed := map[string]string{}
+	for _, n := range result.Nodes {
+		switch n.Outcome {
+		case nodeDeletionNotExist:
+			klog.V(2).Infof("Node %s was already gone when operation %s ran", n.NodeName, op.OperationId)
+		default:
+			failed[n.NodeName] = n.Error
+		}
+	}
+	return failed, nil
 }
 
 func (mgr *crusoeManager) GetNodePoolOperation(ctx context.Context, opID string) (*crusoeapi.Operation, error) {
