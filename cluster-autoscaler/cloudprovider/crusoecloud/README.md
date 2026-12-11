@@ -72,6 +72,10 @@ here is the corresponding JSON schema:
 * `cluster_id`: CMK Cluster Id
 * `access_key`: API Access Key used to manage associated Crusoe resources
 * `secret_key`: API Secret Key used to manage associated Crusoe resources
+* `client_id`: service account client id, see [Authentication](#authentication)
+* `client_secret`: service account client secret
+* `token_url`: OAuth2 token endpoint, must be `https`. Defaults to production
+* `audience`: OAuth2 audience. Defaults to production
 * `api_endpoint`: URL to contact Crusoe cloud, defaults to `https://api.crusoecloud.com/v1alpha5`
 
 ### Env variables
@@ -82,8 +86,38 @@ The values expected by the autoscaler can also be passed as environment variable
 - `CRUSOE_CLUSTER_ID`
 - `CRUSOE_ACCESS_KEY`
 - `CRUSOE_SECRET_KEY`
+- `CRUSOE_CLIENT_ID`
+- `CRUSOE_CLIENT_SECRET`
+- `CRUSOE_TOKEN_URL`
+- `CRUSOE_AUDIENCE`
 - `CRUSOE_API_ENDPOINT`
 
 Note that these values are set in the example manifest file from a Kubernetes secret
 that should be available in a deployed CMK cluster. An example of the secret is also
 provided in the examples/ directory.
+
+### Authentication
+
+The autoscaler authenticates to the Crusoe API with a service account, with HMAC access
+keys as a fallback:
+
+- **Service account and HMAC keys set:** every request uses the service account first. The
+  autoscaler retries a request with the HMAC keys only if the service account is rejected
+  with a 401 or 403, from the API or from the token endpoint. Network errors, timeouts and
+  5xx responses, including a token endpoint outage, are not retried with the HMAC keys.
+  Each fallback is logged and counted in the
+  `cluster_autoscaler_crusoe_auth_fallback_total` metric, labelled by `source` (`api` or
+  `token`) and `status`, and every series is exported at zero. When the metric stays at zero
+  on a cluster that has a service account, the HMAC keys are no longer used.
+  A 403 from the API can mean the service account lacks one permission, so the HMAC keys
+  then succeed where the service account should have: check the `status` label before
+  removing the HMAC keys.
+  If the token endpoint rejects the service account with a 401, the autoscaler skips the
+  service account for one minute, to avoid sending a failing token request on every call.
+  A 403 from the token endpoint is not treated as a rejection.
+- **Service account only:** requests use the service account, with no fallback.
+- **HMAC keys only:** requests use the HMAC keys.
+
+The service account needs both `CRUSOE_CLIENT_ID` and `CRUSOE_CLIENT_SECRET`. If only one is
+set, it is ignored and a warning is logged. The autoscaler exits at startup if no complete
+credential set is configured.
