@@ -86,6 +86,14 @@ type crusoeCloudConfig struct {
 	ProjectID string `json:"project_id"`
 	// ClusterID is the CMK cluster id where the Autoscaler is running.
 	ClusterID string `json:"cluster_id"`
+	// ClientID is the service account OAuth2 client id
+	ClientID string `json:"client_id"`
+	// ClientSecret is the service account OAuth2 client secret
+	ClientSecret string `json:"client_secret"`
+	// TokenURL is the OAuth2 token endpoint. Defaults to production when unset.
+	TokenURL string `json:"token_url"`
+	// Audience is the OAuth2 audience. Defaults to production when unset.
+	Audience string `json:"audience"`
 }
 
 type crusoeInstanceTypeDetail struct {
@@ -94,6 +102,14 @@ type crusoeInstanceTypeDetail struct {
 	CpuType     string `json:"cpu_type"`
 	NumGpu      int64  `json:"num_gpu"`
 	MemoryGb    int64  `json:"memory_gb"`
+}
+
+// maskKey returns the first 4 characters of a key, for logs.
+func maskKey(key string) string {
+	if len(key) <= 4 {
+		return "***"
+	}
+	return key[:4] + "***"
 }
 
 func readConf(config *crusoeCloudConfig, configFile io.Reader) error {
@@ -166,6 +182,12 @@ type autoscalingBounds struct {
 }
 
 func newManager(configFile io.Reader, discoveryOpts cloudprovider.NodeGroupDiscoveryOptions, userAgent string) (*crusoeManager, error) {
+	// The context outlives every request: the service account client reuses it
+	// to refresh its token.
+	return newManagerWithContext(context.Background(), configFile, discoveryOpts, userAgent)
+}
+
+func newManagerWithContext(ctx context.Context, configFile io.Reader, discoveryOpts cloudprovider.NodeGroupDiscoveryOptions, userAgent string) (*crusoeManager, error) {
 	getenvOr := func(key, defaultValue string) string {
 		value := os.Getenv(key)
 		if value != "" {
@@ -194,9 +216,13 @@ func newManager(configFile io.Reader, discoveryOpts cloudprovider.NodeGroupDisco
 	cfg.AccessKey = getenvOr("CRUSOE_ACCESS_KEY", cfg.AccessKey)
 	cfg.SecretKey = getenvOr("CRUSOE_SECRET_KEY", cfg.SecretKey)
 	cfg.APIEndpoint = getenvOr("CRUSOE_API_ENDPOINT", cfg.APIEndpoint)
+	cfg.ClientID = getenvOr("CRUSOE_CLIENT_ID", cfg.ClientID)
+	cfg.ClientSecret = getenvOr("CRUSOE_CLIENT_SECRET", cfg.ClientSecret)
+	cfg.TokenURL = getenvOr("CRUSOE_TOKEN_URL", cfg.TokenURL)
+	cfg.Audience = getenvOr("CRUSOE_AUDIENCE", cfg.Audience)
 
-	klog.V(4).Infof("CrusoeCloud Manager built; ProjectId=%s;ClusterId=%s,AccessKey=%s***,ApiURL=%s",
-		cfg.ProjectID, cfg.ClusterID, cfg.AccessKey[:4], cfg.APIEndpoint)
+	klog.V(4).Infof("CrusoeCloud Manager built; ProjectId=%s;ClusterId=%s,AccessKey=%s,ClientID=%s,ApiURL=%s",
+		cfg.ProjectID, cfg.ClusterID, maskKey(cfg.AccessKey), cfg.ClientID, cfg.APIEndpoint)
 
 	ngSpecs := make(map[string]*dynamic.NodeGroupSpec)
 	for _, nodeGroupSpec := range discoveryOpts.NodeGroupSpecs {
@@ -207,7 +233,11 @@ func newManager(configFile io.Reader, discoveryOpts cloudprovider.NodeGroupDisco
 		ngSpecs[spec.Name] = spec
 	}
 
-	client := NewAPIClient(cfg.APIEndpoint, cfg.AccessKey, cfg.SecretKey, userAgent)
+	client, err := newAPIClientWithAuth(ctx, cfg.APIEndpoint, cfg.AccessKey, cfg.SecretKey, userAgent,
+		serviceAccountConfig{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, TokenURL: cfg.TokenURL, Audience: cfg.Audience})
+	if err != nil {
+		return nil, err
+	}
 
 	manager := &crusoeManager{
 		nodePoolsApi:   client.KubernetesNodePoolsApi,
