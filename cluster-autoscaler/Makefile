@@ -57,13 +57,15 @@ dev-release-arch-%: build-arch-% make-image-arch-% push-image-arch-%
 
 make-image: make-image-arch-$(GOARCH)
 
+# --platform sets the platform in the pushed index entry. Without it, Docker's
+# containerd image store records the build host's platform for every arch.
 make-image-arch-%:
 ifdef BASEIMAGE
-	docker build --pull --build-arg BASEIMAGE=${BASEIMAGE} \
+	docker build --pull --platform linux/$* --build-arg BASEIMAGE=${BASEIMAGE} \
 		-t ${IMAGE}-$*:${TAG} \
 		-f Dockerfile.$* .
 else
-	docker build --pull \
+	docker build --pull --platform linux/$* \
 		-t ${IMAGE}-$*:${TAG} \
 		-f Dockerfile.$* .
 endif
@@ -74,10 +76,11 @@ push-image: push-image-arch-$(GOARCH)
 push-image-arch-%:
 	./push_image.sh ${IMAGE}-$*:${TAG}
 
+# Newer Docker pushes each per-arch image as an OCI index with a provenance
+# attestation, which `docker manifest create` rejects. imagetools accepts both.
 push-manifest:
-	docker manifest create ${IMAGE}:${TAG} \
+	docker buildx imagetools create -t ${IMAGE}:${TAG} \
 	    $(addprefix $(REGISTRY)/cluster-autoscaler$(PROVIDER)-, $(addsuffix :$(TAG), $(ALL_ARCH)))
-	docker manifest push --purge ${IMAGE}:${TAG}
 
 execute-release: $(addprefix make-image-arch-,$(ALL_ARCH)) $(addprefix push-image-arch-,$(ALL_ARCH)) push-manifest
 	@echo "Release ${TAG}${FOR_PROVIDER} completed"
