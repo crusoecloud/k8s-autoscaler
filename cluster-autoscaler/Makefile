@@ -85,10 +85,11 @@ push-image-arch-%:
 push-release-image-arch-%:
 	docker push ${IMAGE}-$*:${TAG}
 
+# Newer Docker pushes each per-arch image as an OCI index with a provenance
+# attestation, which `docker manifest create` rejects. imagetools accepts both.
 push-manifest:
-	docker manifest create ${IMAGE}:${TAG} \
+	docker buildx imagetools create -t ${IMAGE}:${TAG} \
 	    $(addprefix $(REGISTRY)/cluster-autoscaler$(PROVIDER)-, $(addsuffix :$(TAG), $(ALL_ARCH)))
-	docker manifest push --purge ${IMAGE}:${TAG}
 
 execute-release: $(addprefix make-image-arch-,$(ALL_ARCH)) $(addprefix push-release-image-arch-,$(ALL_ARCH)) push-manifest
 	@echo "Release ${TAG}${FOR_PROVIDER} completed"
